@@ -1,0 +1,26 @@
+/* Base elements. */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
+body {
+  margin: 0; min-height: 100vh; overflow-x: clip; background: var(--bg); color: var(--ink);
+  font-family: var(--font); font-size: var(--t-md); line-height: 1.5; font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+a { color: var(--violet); text-underline-offset: 3px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+p { margin: 0; }
+dl, dd { margin: 0; }
+ul { margin: 0; padding: 0; list-style: none; }
+code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.86em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--ink-3); }
+.small { font-size: var(--t-sm); }
+.empty { color: var(--ink-3); padding: 12px 0; }
+.note { color: var(--ink-2); font-size: var(--t-sm); max-width: 78ch; }
+.note.err { color: var(--red); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "flowguard-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FlowGuard industrial dashboard: runs the backend and the frontend together",
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
+    "dev": "concurrently -n api,web -c blue,magenta \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

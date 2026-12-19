@@ -1,0 +1,121 @@
+/* Colour tokens. Chart hues are a validated categorical palette (colour-blind safe on #161a33).
+     --c1 blue  line data   --c2 orange   --c3 aqua   --c4 yellow   --c5 magenta  product   --c7 violet  UI accent
+   Status colours are only used for state. */
+
+:root {
+  color-scheme: dark;
+  --bg: #0c0f22;
+  --bg-2: rgb(14 18 40 / 0.58);       /* top bar, translucent */
+  --glass: rgb(24 30 64 / 0.5);       /* cards, translucent */
+  --mesh-1: rgb(57 135 229 / 0.765);   /* blue, top right */
+  --mesh-2: rgb(144 133 233 / 0.72);   /* violet, bottom left */
+  --mesh-3: rgb(213 81 129 / 0.63);   /* magenta, right */
+  --mesh-4: rgb(25 158 112 / 0.45);    /* aqua, centre bottom */
+  --mesh-6: rgb(57 135 229 / 0.54);    /* blue, centre left */
+  --mesh-7: rgb(213 81 129 / 0.45);    /* magenta, centre right */
+  --mesh-8: rgb(144 133 233 / 0.495);  /* violet, centre top */
+  --mesh-5: rgb(144 133 233 / 0.45);   /* violet, top left */
+  --mesh-vignette: rgb(6 8 22 / 0.45);
+  --glass-2: rgb(44 51 96 / 0.5);     /* wells, inputs */
+  --card: var(--glass);
+  --card-2: var(--glass-2);
+  --card-solid: #161a33;              /* what the glass reads as: chart strokes, validation surface */
+  --track: rgb(255 255 255 / 0.07);
+  --line: rgb(255 255 255 / 0.08);
+  --line-2: rgb(255 255 255 / 0.15);
+  --hi: rgb(255 255 255 / 0.07);      /* top highlight on glass */
+  --ink: #eef0fa;
+  --ink-2: #b9bdd6;
+  --ink-3: #8d93b3;
+
+  --c1: #3987e5;
+  --c2: #d95926;
+  --c3: #199e70;
+  --c4: #c98500;
+  --c5: #d55181;
+  --c7: #9085e9;
+  --c5b: #9085e9;                     /* bar fade end (violet) */
+
+  --good: #0ca30c;
+  --good-ink: #3cc45a;
+  --warn: #fab219;
+  --bad: #d03b3b;
+  --bad-ink: #e66767;
+
+  /* names used across the style sheets, mapped to the roles above */
+  --violet: var(--c7);
+  --blue: var(--c1);
+  --cyan: var(--c1);
+  --pink: var(--c5);
+  --green: var(--good-ink);
+  --orange: var(--warn);
+  --red: var(--bad-ink);
+  --slate: #8b90a8;
+  --olive: #5db36a;
+
+  --g-violet: linear-gradient(135deg, #7d70e3 0%, #9a8ff0 100%);
+  --soft-violet: rgb(144 133 233 / 0.16);
+  --soft-cyan: rgb(57 135 229 / 0.16);
+  --soft-orange: rgb(250 178 25 / 0.14);
+  --soft-green: rgb(12 163 12 / 0.18);
+  --soft-red: rgb(208 59 59 / 0.2);
+
+  --glow-cyan: drop-shadow(0 0 5px rgb(57 135 229 / 0.55));
+  --glow-violet: drop-shadow(0 0 5px rgb(144 133 233 / 0.55));
+  --blur: blur(18px) saturate(140%);
+  --shadow: 0 12px 32px rgb(3 5 20 / 0.28);
+  --glass-edge: var(--line);
+
+  --font: 'Plus Jakarta Sans', system-ui, 'Segoe UI', sans-serif;
+  --t-xs: 12px;
+  --t-sm: 13px;
+  --t-md: 14.5px;
+  --t-lg: 17px;
+  --t-xl: 24px;
+  --t-fig: 30px;
+  --r: 18px;
+  --r-sm: 10px;
+  --gap: 18px;
+  --side: 248px;
+}
+
+/* Light variant (projector fallback): light steps of the same palette. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #eef1f9;
+  --bg-2: rgb(255 255 255 / 0.66);
+  --glass: rgb(255 255 255 / 0.66);
+  --mesh-1: rgb(120 178 245 / 0.55);  /* sky blue, top right */
+  --mesh-2: rgb(176 166 245 / 0.55);  /* lilac, bottom left */
+  --mesh-3: rgb(245 160 196 / 0.45);  /* pink, right */
+  --mesh-4: rgb(120 214 180 / 0.35);  /* mint, centre bottom */
+  --mesh-6: rgb(140 190 250 / 0.4);   /* blue, centre left */
+  --mesh-7: rgb(245 170 205 / 0.32);  /* pink, centre right */
+  --mesh-8: rgb(190 180 250 / 0.4);   /* lilac, centre top */
+  --mesh-5: rgb(176 166 245 / 0.3);   /* lilac, top left */
+  --mesh-vignette: rgb(255 255 255 / 0);
+  --shadow: 0 1px 2px rgb(40 50 110 / 0.06), 0 10px 28px rgb(40 50 110 / 0.10);
+  --glass-edge: rgb(255 255 255 / 0.85);
+  --glass-2: rgb(244 246 252 / 0.8);
+  --card-solid: #ffffff;
+  --track: rgb(20 24 60 / 0.07);
+  --line: rgb(20 24 60 / 0.08);
+  --line-2: rgb(20 24 60 / 0.16);
+  --hi: rgb(255 255 255 / 0.8);
+  --ink: #141833;
+  --ink-2: #474d75;
+  --ink-3: #626991;
+  --c1: #2a78d6;
+  --c2: #eb6834;
+  --c3: #1baf7a;
+  --c4: #eda100;
+  --c5: #e87ba4;
+  --c7: #6250d6;
+  --c5b: #6250d6;
+  --good-ink: #006300;
+  --bad-ink: #b42318;
+  --warn: #b67a00;
+  --slate: #8a90b5;
+  --glow-cyan: none;
+  --glow-violet: none;
+}

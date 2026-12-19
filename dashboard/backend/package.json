@@ -1,0 +1,28 @@
+{
+  "name": "flowguard-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "FlowGuard dashboard backend: line simulator, MQTT bridge, rules engine, REST + WebSocket",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "check": "node tools/check-syntax.js",
+    "calibrate": "node tools/calibrate.js",
+    "fake-pod": "node tools/fake-pod.js",
+    "dev-broker": "node tools/dev-broker.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "mqtt": "^5.10.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "aedes": "^0.51.3"
+  }
+}

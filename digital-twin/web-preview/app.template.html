@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowGuard Twin Preview</title>
+<style>
+  :root {
+    --bg: #1f242b; --panel: rgba(16,19,24,.88); --text: #dde3ea; --muted: #94a0ad; --line: #34404d;
+    --accent: #2f6fe0; --ok: #1f9d55; --warn: #c98a0b; --bad: #c0362c; --chip: #2a323c;
+  }
+  :root[data-theme="light"] { --bg: #e9edf1; --panel: rgba(255,255,255,.92); --text: #1b232c; --muted: #5b6875; --line: #c9d2db; --chip: #e3e8ee; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #view { position: fixed; inset: 0; }
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  #left { top: 10px; left: 10px; width: 330px; max-height: calc(100% - 20px); overflow-y: auto; overflow-x: hidden; }
+  #faults button { flex: 1 0 30%; font-size: 11px; }
+  #right { top: 10px; right: 10px; width: 160px; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  .muted { color: var(--muted); font-size: 11px; }
+  .row { display: flex; gap: 4px; margin: 5px 0; flex-wrap: wrap; }
+  button { flex: 1; min-width: 0; padding: 5px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--chip);
+    color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0; }
+  .kpi { border-radius: 6px; padding: 5px 2px; text-align: center; color: #fff; background: var(--bad); }
+  .kpi b { display: block; font-size: 16px; }
+  .kpi span { font-size: 10px; opacity: .9; }
+  .kpi.ok { background: var(--ok); } .kpi.warn { background: var(--warn); }
+  #alerts { max-height: 90px; overflow: auto; font-size: 11px; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+  #banner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); padding: 8px 12px; border-radius: 8px;
+    color: #fff; font-weight: 600; text-align: center; display: none; cursor: pointer; }
+  .lbl { position: fixed; transform: translate(-50%, -50%); background: rgba(0,0,0,.55); color: #fff; font-size: 11px; padding: 1px 5px; border-radius: 3px;
+    pointer-events: none; white-space: pre; text-align: center; }
+  #right button { width: 100%; margin: 2px 0; }
+  .hidden { display: none !important; }
+  @media (max-width: 720px) {
+    #left { width: calc(100% - 20px); max-height: 45%; top: auto; bottom: 10px; }
+    #right { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="banner"></div>
+<div id="left" class="panel">
+  <h1>FlowGuard Digital Twin</h1>
+  <div class="muted">Web preview (three.js) - same engine as the Unity twin - filler, STANDARD 650 ML</div>
+  <div class="row"><button id="bStandalone">STANDALONE</button><button id="bShadow">SHADOW (live)</button></div>
+  <div class="muted" id="wsStatus">WebSocket: -</div>
+  <div id="simCtl">
+    <div class="row"><button id="bAsIs">Baseline (today)</button><button id="bToBe">FlowGuard</button></div>
+    <div class="row" id="speeds"></div>
+    <div class="row"><button id="bPause">Pause</button><button id="bReset">Reset (same seed)</button></div>
+    <div class="muted">Inject fault:</div>
+    <div class="row" id="faults"></div>
+  </div>
+  <div id="stateLine" style="margin-top:6px"></div>
+  <div class="kpis" id="kpis"></div>
+  <div id="details" class="muted" style="font-size:12px;color:var(--text)"></div>
+  <div id="alerts"></div>
+</div>
+<div id="right" class="panel">
+  <h1>Views</h1>
+  <div id="views"></div>
+  <div class="muted" style="margin-top:8px">Drag: rotate - Shift/right drag: pan - Wheel: zoom - Click a part: focus - H: hide panels</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script id="engine">
+/*__ENGINE__*/
+</script>
+<script>
+(function () {
+  'use strict';
+  var FG = window.FlowGuardEngine;
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('theme') === 'light') document.documentElement.setAttribute('data-theme', 'light');
+
+  // ---------------- engine + run mode ----------------
+  var engine = new FG.Engine();
+  engine.reset(+(qs.get('seed') || engine.p.seed), qs.get('mode') === 'TO_BE' ? 'TO_BE' : 'AS_IS');
+  var runMode = (qs.get('run') || '').toUpperCase().indexOf('SHADOW') === 0 ? 'SHADOW' : 'STANDALONE';
+  var speed = +(qs.get('speed') || 1);
+  var current = engine.state();
+  var shadowState = null, lastShadowAt = -1e9;
+  var alerts = [], lastAlertAt = -1e9, lastShift = null;
+  var EXAG = 4; // bottle offsets drawn x4 so millimetres are visible
+
+  // ---------------- three.js scene ----------------
+  var view = document.getElementById('view');
+  var renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  view.appendChild(renderer.domElement);
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#1f242b');
+  var camera = new THREE.PerspectiveCamera(45, 1, 0.05, 100);
+  scene.add(new THREE.HemisphereLight(0xb0b8c4, 0x404040, 0.9));
+  var sun = new THREE.DirectionalLight(0xffffff, 0.9);
+  sun.position.set(-3, 6, 4); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  var sc = sun.shadow.camera; sc.left = -7; sc.right = 7; sc.top = 6; sc.bottom = -6; sc.near = 0.5; sc.far = 20;
+  scene.add(sun);
+  // Unity is left-handed (x right, y up, z forward), three.js is right-handed.
+  // All geometry is built in UNITY coordinates under this root, mirrored on z, so both twins look identical.
+  var world = new THREE.Group(); world.scale.z = -1; scene.add(world);
+  function u2t(v) { return new THREE.Vector3(v.x, v.y, -v.z); }
+
+  var C = { steel: 0xc7ccd1, steelDark: 0x8c9199, chain: 0x1a59d9, bottle: 0xff8fcc, bottleDirty: 0xcc598c, liquid: 0xdb2e8f, cap: 0xf7f7f7,
+    orange: 0xff730d, floor: 0x6b7075, black: 0x141417, ibc: 0xededE6, pump: 0x264d8c, hmi: 0x3373f2, ok: 0x26cc4d, warn: 0xffb31a, bad: 0xf2261f, card: 0xb88c59, pod: 0x1abf8c };
+  var matCache = {};
+  function mat(color, metal, rough) {
+    var k = color + '_' + metal + '_' + rough;
+    if (!matCache[k]) matCache[k] = new THREE.MeshStandardMaterial({ color: color, metalness: Math.min(metal || 0, 0.3), roughness: rough === undefined ? 0.6 : rough });
+    return matCache[k];
+  }
+  function add(mesh, parent, x, y, z) { mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; (parent || world).add(mesh); return mesh; }
+  function box(parent, x, y, z, sx, sy, sz, color, metal, rough) { return add(new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat(color, metal, rough)), parent, x, y, z); }
+  function cyl(parent, x, y, z, dia, h, color, metal, rough, own) {
+    return add(new THREE.Mesh(new THREE.CylinderGeometry(dia / 2, dia / 2, h, 20), own ? new THREE.MeshStandardMaterial({ color: color, metalness: metal || 0, roughness: rough === undefined ? 0.6 : rough }) : mat(color, metal, rough)), parent, x, y, z);
+  }
+  function pipe(parent, a, b, dia, color, metal, rough) {
+    var A = new THREE.Vector3(a[0], a[1], a[2]), B = new THREE.Vector3(b[0], b[1], b[2]);
+    var m = cyl(parent, (A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2, dia, A.distanceTo(B), color, metal, rough);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+    return m;
+  }
+  function group(parent, x, y, z) { var g = new THREE.Group(); g.position.set(x || 0, y || 0, z || 0); (parent || world).add(g); return g; }
+  var tags = []; // {obj, id, label, offset:[x,y,z], live:'', show:true}
+  function tag(obj, id, label, ox, oy, oz, show) { obj.userData.assetId = id; var t = { obj: obj, id: id, label: label, off: new THREE.Vector3(ox, oy, oz), live: '', show: show !== false }; tags.push(t); return t; }
+
+  // ---- layout (identical to FlowGuardBootstrap.cs) ----
+  var CY = 0.85, CW = 0.12, X0 = -3.2, X1 = 3.6, EXIT = 0.25, PITCH = 0.0725, BD = 0.072, QFRONT = -0.36, CAPX = 1.6, MANY = 1.55;
+  function slotX(k) { return EXIT - (k - 0.5) * PITCH; }
+  function queueX(j) { return QFRONT - j * BD; }
+
+  box(null, 0.5, -0.01, 0.5, 14, 0.02, 9, C.floor, 0, 0.9);
+  box(null, 0.1, 0.001, -0.9, 2.2, 0.004, 0.05, 0xf2cc1a); box(null, 0.1, 0.001, 0.9, 2.2, 0.004, 0.05, 0xf2cc1a);
+  // conveyor
+  var bed = box(null, (X0 + X1) / 2, CY - 0.04, 0, X1 - X0, 0.06, 0.16, C.steel, 0.9, 0.35);
+  tag(bed, 'conveyor', 'Chain conveyor', -2.4, CY + 0.35, 0);
+  box(null, (X0 + X1) / 2, CY - 0.006, 0, X1 - X0, 0.012, CW, C.chain, 0, 0.5);
+  var slats = [];
+  for (var sx = X0; sx < X1; sx += 0.1) slats.push(box(null, sx, CY + 0.0005, 0, 0.012, 0.002, CW, 0x0f388f, 0, 0.6));
+  [-0.048, 0.048].forEach(function (z) { [0.10, 0.19].forEach(function (y) { pipe(null, [X0, CY + y, z], [X1, CY + y, z], 0.008, C.steel, 0.9, 0.3); }); });
+  for (var lx = X0 + 0.2; lx < X1; lx += 1.2) if (lx < -0.7 || lx > 0.8) box(null, lx, (CY - 0.07) / 2, 0, 0.04, CY - 0.07, 0.12, C.steel, 0.9, 0.4);
+  // filler
+  var F = group(null, 0.05, 0, 0);
+  box(F, 0, 0.39, 0, 1.3, 0.76, 0.9, C.steel, 0.85, 0.4);
+  box(F, 0, CY - 0.08, 0, 0.8, 0.02, 0.5, C.steelDark, 0.9, 0.3);
+  [-0.62, 0.62].forEach(function (x) { [-0.42, 0.42].forEach(function (z) { box(F, x, 1.4, z, 0.05, 1.3, 0.05, C.steel, 0.9, 0.35); }); });
+  var housing = box(F, 0, 2.1, 0, 1.3, 0.3, 0.9, C.steel, 0.85, 0.4);
+  var fillerTag = tag(housing, 'filler', 'filler (6 nozzles)', 0.05, 2.45, 0);
+  pipe(null, [slotX(6) - 0.06, MANY, 0], [slotX(1) + 0.06, MANY, 0], 0.06, C.steel, 0.9, 0.3);
+  pipe(null, [slotX(6) - 0.06, MANY + 0.18, 0], [slotX(1) + 0.06, MANY + 0.18, 0], 0.03, C.steelDark, 0.9, 0.4);
+  pipe(null, [slotX(1) + 0.2, CY, 0.15], [slotX(1) + 0.2, 1.95, 0.15], 0.07, C.steel, 0.9, 0.4);
+  var hmi = box(F, 0.45, 1.45, -0.47, 0.26, 0.19, 0.04, C.black, 0, 0.4);
+  box(hmi, 0, 0, -0.022, 0.22, 0.15, 0.004, C.hmi, 0, 0.2);
+  tag(hmi, 'hmi', 'Delta HMI', 0.5, 1.63, -0.47);
+  var lampG = cyl(F, 0.55, 2.37, -0.3, 0.06, 0.07, C.black, 0, 0.3, true), lampA = cyl(F, 0.55, 2.44, -0.3, 0.06, 0.07, C.black, 0, 0.3, true), lampR = cyl(F, 0.55, 2.51, -0.3, 0.06, 0.07, C.black, 0, 0.3, true);
+  tag(box(null, 0.05, 1.32, -0.38, 0.08, 0.06, 0.06, C.pod, 0, 0.5), 'camera-alignment', 'Camera pod', 0.05, 1.42, -0.38);
+  tag(box(F, -0.62, 1.0, -0.46, 0.05, 0.05, 0.03, C.pod), 'vibration-filler', 'Vibration pod', -0.57, 1.1, -0.46);
+  // nozzles
+  var nozzles = [];
+  for (var k = 1; k <= 6; k++) {
+    var g = group(null, slotX(k), CY, 0);
+    var rod = group(g, 0, 0.40, 0);
+    var len = (MANY - CY) - 0.03;
+    var tube = cyl(rod, 0, len / 2, 0, 0.016, len, C.steel, 0.9, 0.3);
+    var collar = cyl(rod, 0, 0.36, 0, 0.05, 0.06, C.ok, 0.3, 0.4, true);
+    tube.userData.assetId = collar.userData.assetId = 'nozzle-' + k;
+    pipe(null, [slotX(k), MANY + 0.02, 0.03], [slotX(k) + 0.03, MANY + 0.25, 0.12], 0.018, 0xff80bf, 0, 0.5);
+    nozzles.push({ k: k, g: g, rod: rod, collar: collar, y: 0.40, lastSpill: false, tag: tag(g, 'nozzle-' + k, 'N' + k, 0, 0.95, 0) });
+  }
+  // stoppers
+  function stopper(name, x) {
+    var g = group(null, x, CY, 0), side = CW / 2 + 0.09;
+    var body = box(g, 0, 0.08, side, 0.05, 0.05, 0.14, C.steel, 0.9, 0.35); body.material = body.material.clone();
+    var rod = group(g, 0, 0.08, side - 0.07);
+    box(rod, 0, 0, -CW / 2, 0.012, 0.012, CW, C.steelDark, 0.9, 0.3);
+    box(g, 0.04, 0.04, side + 0.05, 0.02, 0.08, 0.02, C.orange);
+    body.userData.assetId = 'pneumatics';
+    return { g: g, rod: rod, body: body, ext: 1 };
+  }
+  var stoppers = { output: stopper('output', EXIT + 0.035), middle: stopper('middle', slotX(6) - BD / 2 - 0.03), input: stopper('input', QFRONT + BD / 2 + 0.03) };
+  tag(stoppers.output.body, 'pneumatics', 'Pneumatic stoppers', EXIT + 0.035, CY + 0.32, 0.15);
+  // IBC
+  var ibcG = group(null, -2.6, 0, 1.5);
+  box(ibcG, 0, 0.075, 0, 1.0, 0.15, 1.2, C.steelDark, 0.2, 0.7);
+  var tank = box(ibcG, 0, 0.15 + 0.46, 0, 0.94, 0.92, 1.14, C.ibc, 0, 0.6);
+  var ibcLevel = box(ibcG, 0, 0.15, -0.58, 0.5, 0.01, 0.02, C.liquid, 0, 0.3); ibcLevel.material = ibcLevel.material.clone();
+  [[-0.5, -0.6], [0.5, -0.6], [-0.5, 0.6], [0.5, 0.6]].forEach(function (p) { box(ibcG, p[0], 0.65, p[1], 0.03, 1.0, 0.03, C.steel, 0.9, 0.3); });
+  [1, 2, 3].forEach(function (j) { var y = 0.15 + j / 3; box(ibcG, 0, y, -0.6, 1.0, 0.02, 0.02, C.steel, 0.9, 0.3); box(ibcG, 0, y, 0.6, 1.0, 0.02, 0.02, C.steel, 0.9, 0.3); box(ibcG, -0.5, y, 0, 0.02, 0.02, 1.2, C.steel, 0.9, 0.3); box(ibcG, 0.5, y, 0, 0.02, 0.02, 1.2, C.steel, 0.9, 0.3); });
+  var ibcTag = tag(tank, 'ibc', 'IBC 1000 L', -2.6, 1.45, 1.5);
+  // pump
+  var P = group(null, -1.5, 0, 1.0);
+  var pbase = box(P, 0, 0.05, 0, 0.5, 0.1, 0.25, C.steelDark, 0.6, 0.5);
+  tag(pbase, 'pump', 'Dosing pump', -1.5, 0.5, 1.0);
+  pipe(P, [-0.22, 0.2, 0], [0, 0.2, 0], 0.16, C.pump, 0.3, 0.5).userData.assetId = 'pump';
+  pipe(P, [0.05, 0.2, 0], [0.2, 0.2, 0], 0.13, C.steel, 0.9, 0.3);
+  var rotor = group(P, 0.025, 0.2, 0); box(rotor, 0, 0, 0, 0.03, 0.12, 0.04, C.orange);
+  box(P, -0.12, 0.33, 0, 0.06, 0.04, 0.05, C.pod).userData.assetId = 'current-pump';
+  pipe(null, [-2.4, 0.23, 0.85], [-1.72, 0.2, 1.0], 0.04, C.steel, 0.9, 0.3);
+  pipe(null, [-1.3, 0.2, 1.0], [-1.3, 1.85, 1.0], 0.04, C.steel, 0.9, 0.3);
+  pipe(null, [-1.3, 1.85, 1.0], [slotX(6) - 0.06, 1.85, 0.3], 0.04, C.steel, 0.9, 0.3);
+  pipe(null, [slotX(6) - 0.06, 1.85, 0.3], [slotX(6) - 0.06, MANY, 0], 0.04, C.steel, 0.9, 0.3);
+  // capper + downstream
+  var CP = group(null, CAPX, CY, 0);
+  [-0.2, 0.2].forEach(function (z) { box(CP, 0, 0.3, z, 0.05, 0.6, 0.05, C.steel, 0.9, 0.35); });
+  tag(box(CP, 0, 0.62, 0, 0.12, 0.06, 0.46, C.steel, 0.9, 0.35), 'capper', 'Capper', CAPX, CY + 0.85, 0);
+  var head = group(CP, 0, 0.42, 0); cyl(head, 0, 0, 0, 0.06, 0.2, C.steelDark, 0.8, 0.4);
+  var discL = group(CP, 0, 0.22, -0.075), discR = group(CP, 0, 0.22, 0.075);
+  [discL, discR].forEach(function (d) { cyl(d, 0, 0, 0, 0.07, 0.016, C.black); box(d, 0.025, 0.009, 0, 0.02, 0.002, 0.01, C.orange); });
+  tag(box(null, 3.0, CY + 0.12, -0.12, 0.05, 0.05, 0.05, C.pod), 'counter-outfeed', 'Outfeed counter pod', 3.0, CY + 0.25, -0.12);
+  tag(box(null, 2.4, CY + 0.2, 0.3, 0.4, 0.4, 0.3, C.steel, 0.8, 0.4), 'labeller', 'Labeller + date coder', 2.4, CY + 0.55, 0.3);
+  tag(cyl(null, 4.1, CY - 0.02, 0, 1.0, 0.04, C.steel, 0.9, 0.3), 'packing', 'Rotary table + packing (12 x 650 ml)', 4.1, CY + 0.4, 0);
+  cyl(null, 4.1, (CY - 0.04) / 2, 0, 0.08, CY - 0.04, C.steelDark);
+  box(null, 4.3, 0.4, 1.3, 1.2, 0.8, 0.7, C.steelDark, 0.6, 0.5);
+  for (var ci = 0; ci < 3; ci++) box(null, 3.95 + ci * 0.33, 0.92, 1.3, 0.3, 0.24, 0.23, C.card, 0, 0.9);
+  tag(box(null, 5.4, 0.55, 1.3, 0.8, 1.1, 0.6, 0x3366bf, 0.2, 0.5), 'case-taper', 'Case taper', 5.4, 1.3, 1.3);
+
+  // bottles
+  function makeBottle() {
+    var b = group(null, 0, CY, 0);
+    var body = cyl(b, 0, 0.095, 0, BD, 0.19, C.bottle, 0, 0.45, true);
+    var sh = add(new THREE.Mesh(new THREE.SphereGeometry(BD / 2, 16, 10), body.material), b, 0, 0.19, 0); sh.scale.set(1, 0.76, 1);
+    cyl(b, 0, 0.235, 0, 0.03, 0.05, C.bottle, 0, 0.45);
+    var cap = cyl(b, 0, 0.263, 0, 0.036, 0.024, C.cap); cap.visible = false;
+    var liq = cyl(b, 0, 0, 0, BD * 1.03, 1, C.liquid, 0, 0.2); liq.visible = false;
+    var ring = cyl(b, 0, 0.002, 0, BD * 1.35, 0.004, C.ok, 0, 0.5, true); ring.visible = false;
+    var o = { g: b, body: body, cap: cap, liq: liq, ring: ring, role: 'hidden', slot: 0, x: 0, spilled: false, capped: false };
+    b.visible = false;
+    return o;
+  }
+  function setFill(o, f) { f = Math.max(0, Math.min(1, f)); var h = 0.19 * f; o.liq.visible = f > 0.01; o.liq.scale.y = Math.max(0.001, h); o.liq.position.y = h / 2; }
+  function setRing(o, lvl) { o.ring.visible = lvl > 0; if (lvl > 0) o.ring.material.color.setHex(lvl === 1 ? C.ok : lvl === 2 ? C.warn : C.bad); }
+  function resetLook(o) { setFill(o, 0); o.cap.visible = false; o.capped = false; setRing(o, 0); o.spilled = false; o.body.material.color.setHex(C.bottle); }
+  var pool = [], queue = [];
+  for (var bi = 0; bi < 48; bi++) pool.push(makeBottle());
+  for (var qj = 0; qj < 12; qj++) { var qb = makeBottle(); qb.role = 'queue'; qb.g.visible = true; qb.g.position.x = queueX(qj); queue.push(qb); }
+
+  // spill particles (small pool of drops with gravity)
+  var drops = [], dropGeo = new THREE.SphereGeometry(0.006, 6, 4);
+  function spill(x) {
+    for (var i = 0; i < 40; i++) {
+      var m = new THREE.Mesh(dropGeo, mat(C.liquid, 0, 0.2));
+      m.position.set(x, CY + 0.28, (Math.random() - 0.5) * 0.02);
+      world.add(m);
+      drops.push({ m: m, v: new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.6, (Math.random() - 0.5) * 0.6), life: 1.2 });
+    }
+  }
+
+  // ---------------- camera rig ----------------
+  var views = {
+    overview: [0.6, 0.9, 0.4, 7.5, -20, 28], filler: [0.05, 1.2, 0, 2.0, 0, 12], ibc: [-2.6, 0.7, 1.5, 3.2, 25, 20], 'level-ibc': [-2.6, 0.9, 1.5, 2.5, 25, 30],
+    pump: [-1.5, 0.35, 1.0, 1.6, 10, 25], 'current-pump': [-1.5, 0.35, 1.0, 1.2, 10, 25], pneumatics: [-0.1, 0.95, 0.05, 1.3, 30, 28],
+    'pressure-pneumatic': [-0.6, 1.1, -0.5, 0.8, 0, 10], conveyor: [0.2, 0.9, 0, 4.8, -10, 35], 'vibration-filler': [-0.57, 1.0, -0.46, 1.0, 20, 15],
+    capper: [CAPX, 1.05, 0, 1.6, -20, 15], 'counter-outfeed': [3.0, 1.0, 0, 1.4, -15, 20], labeller: [2.4, 1.0, 0.2, 1.8, -15, 20],
+    packing: [4.4, 0.9, 0.6, 3.0, -30, 30], 'case-taper': [5.2, 0.8, 1.2, 2.5, -30, 25], hmi: [0.5, 1.45, -0.47, 0.8, 0, 5], 'camera-alignment': [0.05, 1.1, 0, 1.0, 0, 10]
+  };
+  for (var nk = 1; nk <= 6; nk++) views['nozzle-' + nk] = [slotX(nk), CY + 0.2, 0, 0.75, 0, 12];
+  function toView(v) { return { p: new THREE.Vector3(v[0], v[1], v[2]), d: v[3], yaw: v[4], pitch: v[5] }; }
+  var target = toView(views.overview), now = toView(views.overview), currentView = 'overview';
+  function focus(id) {
+    if (!id) return;
+    var v = views[id] || views[id.indexOf('nozzle') === 0 ? 'filler' : 'overview'];
+    target = toView(v); currentView = id; renderViews();
+  }
+  var D2R = Math.PI / 180;
+  function placeCamera() {
+    // Unity convention: yaw 0 = camera on the -Z side looking towards +Z; pitch > 0 = looking down
+    var cp = Math.cos(now.pitch * D2R), fwd = new THREE.Vector3(Math.sin(now.yaw * D2R) * cp, -Math.sin(now.pitch * D2R), Math.cos(now.yaw * D2R) * cp);
+    var pos = now.p.clone().addScaledVector(fwd, -now.d);   // Unity coordinates
+    camera.position.copy(u2t(pos));
+    camera.lookAt(u2t(now.p));
+  }
+  var drag = null;
+  renderer.domElement.addEventListener('pointerdown', function (e) { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, pan: e.button === 2 || e.button === 1 || e.shiftKey }; });
+  window.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.pan) {
+      var s = target.d * 0.0015, right = new THREE.Vector3(Math.cos(target.yaw * D2R), 0, -Math.sin(target.yaw * D2R));
+      target.p.addScaledVector(right, -dx * s); target.p.y += dy * s;
+    } else { target.yaw += dx * 0.3; target.pitch = Math.max(-5, Math.min(85, target.pitch + dy * 0.3)); }
+    currentView = 'free';
+  });
+  window.addEventListener('pointerup', function (e) {
+    if (drag && !drag.pan && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 5) pick(e);
+    drag = null;
+  });
+  renderer.domElement.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  renderer.domElement.addEventListener('wheel', function (e) { e.preventDefault(); target.d = Math.max(0.4, Math.min(25, target.d * (1 + Math.sign(e.deltaY) * 0.1))); }, { passive: false });
+  var ray = new THREE.Raycaster();
+  function pick(e) {
+    var r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+    var hits = ray.intersectObjects(scene.children, true);
+    for (var i = 0; i < hits.length; i++) {
+      var o = hits[i].object;
+      while (o && !o.userData.assetId) o = o.parent;
+      if (o) { focus(o.userData.assetId); post('assetClicked', { asset: o.userData.assetId }); return; }
+    }
+  }
+
+  // ---------------- visualizer (port of LineVisualizer.cs) ----------------
+  var batch = [], outfeed = [], lastPhase = '', phaseStart = 0, lastLamp = '';
+  var NOMINAL = { INDEXING: 4, FILL_FAST: 5.8, FILL_SLOW: 6.2, RELEASING: 2 };
+  function take() {
+    for (var i = 0; i < pool.length; i++) if (pool[i].role === 'hidden') return pool[i];
+    if (outfeed.length) { var o = outfeed[0]; recycle(o); return o; }
+    return null;
+  }
+  function recycle(o) { var i = outfeed.indexOf(o); if (i >= 0) outfeed.splice(i, 1); o.role = 'hidden'; resetLook(o); o.g.visible = false; }
+  function spawnBatch() {
+    for (var k = 1; k <= 6; k++) { var b = take(); if (!b) return; b.role = 'batch'; b.slot = k; resetLook(b); b.g.position.x = queueX(k - 1); b.g.visible = true; batch.push(b); }
+  }
+  function onPhase(phase, prev) {
+    if (prev === 'RELEASING' && batch.length) { batch.forEach(function (b) { b.role = 'out'; setRing(b, 0); outfeed.push(b); }); batch = []; }
+    if (phase === 'INDEXING') { batch.forEach(recycle); batch = []; spawnBatch(); }
+    else if ((phase === 'FILL_FAST' || phase === 'FILL_SLOW' || phase === 'RELEASING') && !batch.length) spawnBatch();
+  }
+  function visualize(s, dt, simSpeed) {
+    var phase = s.phase || 'LOADING', running = s.state === 'RUNNING', t = performance.now() / 1000;
+    if (phase !== lastPhase) { onPhase(phase, lastPhase); lastPhase = phase; phaseStart = t; }
+    var frac = (typeof s.phaseFrac === 'number' && runMode === 'STANDALONE') ? s.phaseFrac : Math.min(1, (t - phaseStart) / (NOMINAL[phase] || 9999));
+    var ex = EXAG * 0.001, nz = s.nozzles || [];
+    batch.forEach(function (b) {
+      var n = nz[b.slot - 1], off = n ? n.offsetMm : 0, slot = slotX(b.slot) + off * ex, x;
+      if (phase === 'INDEXING') { var u = frac * frac * (3 - 2 * frac); x = queueX(b.slot - 1) + (slot - queueX(b.slot - 1)) * u; }
+      else if (phase === 'RELEASING') x = slot + frac * 0.5; else x = slot;
+      b.g.position.x = x;
+      if (n) {
+        if (phase === 'FILL_FAST' || phase === 'FILL_SLOW' || phase === 'RELEASING') setFill(b, n.fillPct / 100);
+        if (n.spill && !b.spilled) { b.spilled = true; b.body.material.color.setHex(C.bottleDirty); }
+        setRing(b, phase === 'INDEXING' ? 0 : n.spill ? 3 : Math.abs(n.offsetMm) > 3.5 ? 2 : 1);
+      }
+    });
+    var filling = phase === 'FILL_FAST' || phase === 'FILL_SLOW', vs = Math.max(1, Math.min(simSpeed, 20));
+    nozzles.forEach(function (N, i) {
+      var n = nz[i] || { fillPct: 0, offsetMm: 0, spill: false };
+      var ty = filling ? 0.03 + 0.20 * n.fillPct / 100 : 0.40;
+      var step = dt * vs * (filling ? 1.5 : 0.8);
+      N.y += Math.max(-step, Math.min(step, ty - N.y)); N.rod.position.y = N.y;
+      var lvl = n.spill && filling ? 3 : Math.abs(n.offsetMm) > 3.5 ? 2 : 1;
+      N.collar.material.color.setHex(lvl === 1 ? C.ok : lvl === 2 ? C.warn : C.bad);
+      var sp = n.spill && filling;
+      if (sp && !N.lastSpill) spill(slotX(i + 1) + n.offsetMm * ex);
+      N.lastSpill = sp;
+    });
+    var v = 0.35 * Math.min(simSpeed, 20) * (s.state === 'STOPPED' && s.stopReason === 'JAM' ? 0 : 1);
+    outfeed.slice().forEach(function (b) {
+      b.g.position.x += v * dt;
+      if (!b.capped && b.g.position.x > CAPX) { b.capped = true; b.cap.visible = true; }
+      if (b.g.position.x > X1 - 0.1) recycle(b);
+    });
+    var starving = s.stopReason === 'NO_BOTTLES';
+    queue.forEach(function (q, j) { q.g.visible = !starving || j > 5; });
+    if (s.stoppers) {
+      var low = s.airBar > 0.01 && s.airBar < 5.5;
+      ['input', 'middle', 'output'].forEach(function (k) {
+        var st = stoppers[k]; st.ext += Math.max(-dt * 8, Math.min(dt * 8, (s.stoppers[k] ? 1 : 0) - st.ext));
+        st.rod.scale.z = 0.15 + 0.85 * st.ext; st.body.material.color.setHex(low ? C.bad : C.steel);
+      });
+    }
+    var rpm = phase === 'FILL_FAST' ? s.pumpSpeed * 24 : phase === 'FILL_SLOW' ? s.pumpSlowSpeed * 24 : 0;
+    rotor.rotation.x += rpm * D2R * dt * Math.min(simSpeed, 3);
+    head.position.y = 0.42 - (running ? Math.abs(Math.sin(t * 2.5)) * 0.05 : 0);
+    discL.rotation.y += (running ? 7 : 0) * dt; discR.rotation.y -= (running ? 7 : 0) * dt;
+    if (running && (phase === 'INDEXING' || phase === 'RELEASING' || outfeed.length)) slats.forEach(function (sl) { sl.position.x += 0.35 * Math.min(simSpeed, 20) * dt * 0.5; if (sl.position.x > X1) sl.position.x -= (X1 - X0); });
+    if (s.ibc) {
+      var pct = Math.max(0, Math.min(100, s.ibc.levelPct)), h = Math.max(0.005, 0.92 * pct / 100);
+      ibcLevel.scale.y = h / 0.01; ibcLevel.position.y = 0.15 + h / 2;
+      ibcLevel.material.color.setHex(pct < 5 ? ((t % 1) < 0.5 ? C.bad : C.liquid) : pct < 20 ? C.warn : C.liquid);
+      ibcTag.live = Math.round(s.ibc.litres) + ' L  ' + (s.ibc.minutesToEmpty !== null && s.ibc.minutesToEmpty >= 0 ? 'empty in ' + Math.round(s.ibc.minutesToEmpty) + ' min' : '(no sensor)');
+    }
+    if (s.state !== lastLamp) {
+      lastLamp = s.state;
+      lampG.material.color.setHex(s.state === 'RUNNING' ? C.ok : C.black);
+      lampA.material.color.setHex(/IDLE|CHANGEOVER|CLEANING/.test(s.state) ? C.warn : C.black);
+      lampR.material.color.setHex(/STOPPED|FAULT/.test(s.state) ? C.bad : C.black);
+    }
+    fillerTag.live = s.state + (s.stopReason ? ' (' + s.stopReason + ')' : '') + '  ' + phase;
+    for (var i = drops.length - 1; i >= 0; i--) {
+      var d = drops[i]; d.life -= dt; d.v.y -= 9.81 * dt; d.m.position.addScaledVector(d.v, dt);
+      if (d.life <= 0 || d.m.position.y < CY - 0.08) { world.remove(d.m); drops.splice(i, 1); }
+    }
+  }
+
+  // ---------------- HUD ----------------
+  var $ = function (id) { return document.getElementById(id); };
+  var FAULTS = ['MISALIGN', 'IBC_EMPTY', 'AIR_DROP', 'VIBRATION', 'JAM', 'CLEANING'];
+  var SPEEDS = [1, 10, 60, 300];
+  var VIEW_BTNS = ['overview', 'filler', 'nozzle-6', 'ibc', 'pump', 'pneumatics', 'conveyor', 'capper', 'packing', 'hmi'];
+  FAULTS.forEach(function (f) { var b = document.createElement('button'); b.textContent = f; b.onclick = function () { engine.inject(f); }; $('faults').appendChild(b); });
+  SPEEDS.forEach(function (s) { var b = document.createElement('button'); b.textContent = s + 'x'; b.dataset.s = s; b.onclick = function () { speed = s; renderButtons(); }; $('speeds').appendChild(b); });
+  VIEW_BTNS.forEach(function (v) { var b = document.createElement('button'); b.textContent = v; b.dataset.v = v; b.onclick = function () { focus(v); }; $('views').appendChild(b); });
+  $('bStandalone').onclick = function () { setRunMode('STANDALONE'); };
+  $('bShadow').onclick = function () { setRunMode('SHADOW'); };
+  $('bAsIs').onclick = function () { engine.setMode('AS_IS'); renderButtons(); };
+  $('bToBe').onclick = function () { engine.setMode('TO_BE'); renderButtons(); };
+  $('bPause').onclick = function () { engine.paused = !engine.paused; renderButtons(); };
+  $('bReset').onclick = function () { engine.reset(engine.p.seed, engine.mode); alerts = []; renderButtons(); };
+  $('banner').onclick = function () { if (alerts[0]) focus(alerts[0].asset); };
+  function renderViews() { Array.prototype.forEach.call($('views').children, function (b) { b.classList.toggle('on', b.dataset.v === currentView); }); }
+  function renderButtons() {
+    $('bStandalone').classList.toggle('on', runMode === 'STANDALONE'); $('bShadow').classList.toggle('on', runMode === 'SHADOW');
+    $('bAsIs').classList.toggle('on', engine.mode === 'AS_IS'); $('bToBe').classList.toggle('on', engine.mode === 'TO_BE');
+    $('bPause').textContent = engine.paused ? 'Resume' : 'Pause';
+    Array.prototype.forEach.call($('speeds').children, function (b) { b.classList.toggle('on', +b.dataset.s === speed); });
+    $('simCtl').classList.toggle('hidden', runMode !== 'STANDALONE');
+    renderViews();
+  }
+  function kpi(name, v, good, warn) { return '<div class="kpi ' + (v >= good ? 'ok' : v >= warn ? 'warn' : '') + '"><b>' + (+v).toFixed(1) + '%</b><span>' + name + '</span></div>'; }
+  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var hudT = 0;
+  function renderHud() {
+    var s = current;
+    var clock = s.shiftTimeS ? '  shift ' + s.shiftNo + '  ' + String(Math.floor(s.shiftTimeS / 3600)).padStart(2, '0') + ':' + String(Math.floor(s.shiftTimeS / 60) % 60).padStart(2, '0') : '';
+    $('stateLine').textContent = 'State: ' + s.state + (s.stopReason ? ' (' + s.stopReason + ')' : '') + '   Phase: ' + s.phase + clock;
+    if (s.kpi) $('kpis').innerHTML = kpi('Availability', s.kpi.availability, 80, 65) + kpi('Performance', s.kpi.performance, 90, 75) + kpi('Quality', s.kpi.quality, 99.9, 99.5) + kpi('OEE', s.kpi.oee, 75, 60);
+    var nz = (s.nozzles || []).map(function (n) { return 'N' + n.id + ' ' + (n.offsetMm >= 0 ? '+' : '') + (+n.offsetMm).toFixed(1) + (n.spill ? '!' : ''); }).join('  ');
+    $('details').innerHTML = (s.kpi ? 'Bottles/h: ' + Math.round(s.kpi.bottlesPerHour) + ' &nbsp; Energy: ' + (+s.kpi.energyWhPerBottle).toFixed(2) + ' Wh/bottle<br>' : '') +
+      (s.counters ? 'Output: ' + s.counters.output + ' &nbsp; Spills this shift: ' + s.counters.spillsShift + ' &nbsp; Total: ' + s.counters.total + '<br>' : '') +
+      (s.ibc ? 'IBC: ' + Math.round(s.ibc.litres) + ' L (' + Math.round(s.ibc.levelPct) + ' %) &nbsp; ' + (s.ibc.minutesToEmpty !== null && s.ibc.minutesToEmpty >= 0 ? 'empty in ' + Math.round(s.ibc.minutesToEmpty) + ' min' : 'time to empty: unknown (no sensor)') + '<br>' : '') +
+      (s.airBar !== undefined ? 'Air: ' + (+s.airBar).toFixed(1) + ' bar &nbsp; Vibration: ' + (+s.vibrationG).toFixed(2) + ' g<br>' : '') +
+      '<span class="muted">Offsets (mm, drawn x' + EXAG + '): ' + esc(nz) + '</span>' +
+      (lastShift ? '<br><span class="muted">Last shift: A ' + lastShift.availability.toFixed(1) + ' %, OEE ' + lastShift.oee.toFixed(1) + ' %, spills ' + lastShift.spills + ', downtime ' + Math.round(lastShift.downtimeMin) + ' min</span>' : '');
+    $('alerts').innerHTML = alerts.slice(0, 12).map(function (a) { return '<div>[' + esc(a.severity) + '] ' + esc(a.code) + ' - ' + esc(a.message) + '</div>'; }).join('') || '<span class="muted">No alerts yet</span>';
+    var ban = $('banner'), a = alerts[0];
+    if (a && performance.now() / 1000 - lastAlertAt < 8) {
+      ban.style.display = 'block';
+      ban.style.background = /CRITICAL|ALARM/.test(a.severity) ? 'var(--bad)' : a.severity === 'WARNING' ? 'var(--warn)' : 'var(--accent)';
+      ban.textContent = a.severity + '  ' + a.code + ' - ' + a.message;
+    } else ban.style.display = 'none';
+    var ws = sock && sock.readyState === 1 ? 'backend connected (' + wsCount + ' msgs)' : 'backend offline (retrying)';
+    if (runMode === 'SHADOW' && performance.now() / 1000 - lastShadowAt > 3) ws += ' - waiting for live line/state';
+    $('wsStatus').textContent = 'WebSocket: ' + ws;
+    renderButtons();
+  }
+  var labelEls = [];
+  function renderLabels() {
+    var w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight, v = new THREE.Vector3();
+    tags.forEach(function (t, i) {
+      var el = labelEls[i];
+      if (!el) { el = labelEls[i] = document.createElement('div'); el.className = 'lbl'; document.body.appendChild(el); }
+      var wp = t.obj.getWorldPosition(new THREE.Vector3());
+      if (t.id.indexOf('nozzle') === 0) wp.add(u2t(t.off)); else wp.copy(u2t(t.off));
+      var dist = camera.position.distanceTo(wp);
+      v.copy(wp).project(camera);
+      var show = t.show && !hudHidden && v.z < 1 && dist < (t.id.indexOf('nozzle') === 0 ? 2.5 : 12);
+      el.style.display = show ? 'block' : 'none';
+      if (!show) return;
+      el.textContent = t.label + (t.live ? '\n' + t.live : '');
+      el.style.left = ((v.x + 1) / 2 * w) + 'px'; el.style.top = ((1 - v.y) / 2 * h) + 'px';
+    });
+  }
+  var hudHidden = false;
+  window.addEventListener('keydown', function (e) { if (e.key === 'h' || e.key === 'H') { hudHidden = !hudHidden; ['left', 'right'].forEach(function (id) { $(id).classList.toggle('hidden', hudHidden); }); } });
+
+  // ---------------- integration: WebSocket + postMessage ----------------
+  function post(type, payload) { if (window.parent && window.parent !== window) window.parent.postMessage({ type: type, payload: payload || {} }, '*'); }
+  var sock = null, wsCount = 0, liveAir = 6, liveVib = 0;
+  var wsUrl = qs.get('ws') || ((location.protocol === 'http:' || location.protocol === 'https:') && location.port === '4000'
+    ? (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' : 'ws://localhost:4000/ws');
+  function connect() {
+    try { sock = new WebSocket(wsUrl); } catch (e) { setTimeout(connect, 3000); return; }
+    sock.onmessage = function (ev) { wsCount++; try { onEnvelope(JSON.parse(ev.data)); } catch (e) { /* ignore malformed */ } };
+    sock.onclose = function () { sock = null; setTimeout(connect, 3000); };
+  }
+  function send(topic, payload) { if (sock && sock.readyState === 1 && runMode === 'STANDALONE') sock.send(JSON.stringify({ topic: topic, payload: payload })); }
+  function onEnvelope(m) {
+    if (!m || !m.topic) return;
+    var p = m.payload || {};
+    if (m.topic === 'flowguard/line/state' && p.src !== 'twin') { lastShadowAt = performance.now() / 1000; shadowState = p; if (p.airBar === undefined) p.airBar = liveAir; if (p.vibrationG === undefined) p.vibrationG = liveVib; }
+    else if (m.topic === 'flowguard/pod/pressure-pneumatic/telemetry' && p.values) liveAir = +p.values.bar;
+    else if (m.topic === 'flowguard/pod/vibration-filler/telemetry' && p.values) liveVib = +p.values.rmsG;
+    else if (m.topic === 'flowguard/alert' && p.src !== 'twin' && runMode === 'SHADOW') addAlert(p);
+    else if (m.topic === 'flowguard/sim/cmd' && runMode === 'STANDALONE') simCmd(p);
+  }
+  function simCmd(c) {
+    if (!c || !c.cmd) return;
+    if (c.cmd === 'SET_SPEED') { speed = +c.arg || 1; renderButtons(); return; }
+    engine.command(c); renderButtons();
+  }
+  function setRunMode(m) { runMode = m === 'SHADOW' ? 'SHADOW' : 'STANDALONE'; renderButtons(); post('twinRunMode', { runMode: runMode }); }
+  window.addEventListener('message', function (ev) {
+    var d = ev.data;
+    if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
+    var o = ev.origin || '';
+    if (!(o === location.origin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) || o === 'null')) return;
+    switch (d.type) {
+      case 'focusAsset': focus(d.asset); break;
+      case 'setMode': engine.setMode(d.mode); renderButtons(); break;
+      case 'setRunMode': setRunMode(String(d.runMode || '').toUpperCase()); break;
+      case 'injectFault': engine.inject(d.fault); break;
+      case 'setSpeed': speed = +d.speed || 1; renderButtons(); break;
+      case 'reset': engine.reset(engine.p.seed, engine.mode); break;
+      case 'simCmd': simCmd(d.cmd || d.payload); break;
+      case 'ping': post('pong', {}); break;
+    }
+  });
+  function addAlert(a) { alerts.unshift(a); if (alerts.length > 20) alerts.pop(); lastAlertAt = performance.now() / 1000; }
+  engine.on('alert', function (a) { addAlert(a); send('flowguard/alert', a); post('twinAlert', a); });
+  engine.on('batch', function (b) { send('flowguard/batch/complete', b); post('twinBatch', b); });
+  engine.on('shift', function (s) { lastShift = s; post('twinShift', s); });
+
+  // ---------------- main loop ----------------
+  function resize() { var w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px'; camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  window.addEventListener('resize', resize); resize();
+  var last = performance.now(), pubT = 0;
+  function frame(nowMs) {
+    var dt = Math.min(0.1, Math.max(0, (nowMs - last) / 1000)); last = nowMs;
+    var simSpeed = 1;
+    if (runMode === 'STANDALONE') {
+      engine.step(dt * speed); simSpeed = engine.paused ? 0 : speed;
+      current = engine.state();
+      pubT += dt;
+      if (pubT >= 1) { pubT = 0; send('flowguard/line/state', current); post('twinState', current); }
+    } else if (shadowState) current = shadowState;
+    visualize(current, dt, simSpeed);
+    var k = 1 - Math.exp(-6 * dt);
+    now.p.lerp(target.p, k); now.d += (target.d - now.d) * k; now.yaw += (target.yaw - now.yaw) * k; now.pitch += (target.pitch - now.pitch) * k;
+    placeCamera();
+    renderer.render(scene, camera);
+    renderLabels();
+    hudT += dt; if (hudT > 0.2) { hudT = 0; renderHud(); }
+    requestAnimationFrame(frame);
+  }
+  renderButtons();
+  connect();
+  post('twinReady', { runMode: runMode, mode: engine.mode, impl: 'web-preview' });
+  window.FlowGuardTwin = { engine: engine, focus: focus, setRunMode: setRunMode, state: function () { return current; } }; // for debugging / tests
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "_comment": "Experiment plan shared by run-experiments.js (Node) and ExperimentRunner.cs (Unity). 'p' overrides top-level parameters, 'm' overrides the active mode block, 'fault' injects a fault at a shift time. Keep both files in sync.",
+  "replications": 30,
+  "shiftsPerReplication": 22,
+  "baseSeed": 20261130,
+  "scenarios": [
+    { "id": "S0", "name": "baseline (calibration)", "mode": "AS_IS", "p": {}, "m": {} },
+    { "id": "S1", "name": "FlowGuard full FlowGuard", "mode": "TO_BE", "p": {}, "m": {} },
+    { "id": "L1", "name": "baseline + alignment camera + centred stopper", "mode": "AS_IS", "p": {}, "m": { "camera": true, "centreAtSetup": true, "realignS": 180 } },
+    { "id": "L2", "name": "baseline + IBC level pod", "mode": "AS_IS", "p": {}, "m": { "levelSensor": true, "ibcDryS": 0 } },
+    { "id": "L3", "name": "baseline + condition monitoring (air, vibration, current)", "mode": "AS_IS", "p": {}, "m": { "conditionMonitoring": true, "alarmRate": 7, "jamRate": 1.92 } },
+    { "id": "L4", "name": "baseline + guided setup (measured offsets)", "mode": "AS_IS", "p": {}, "m": { "setupS": 900 } },
+    { "id": "L5", "name": "baseline + stop-reason buttons / andon (starvation)", "mode": "AS_IS", "p": {}, "m": { "starveMeanS": 90 } },
+    { "id": "SA1", "name": "Sensitivity: spill cleaning 300 s (baseline)", "mode": "AS_IS", "p": {}, "m": { "cleanS": 300 } },
+    { "id": "SA2", "name": "Sensitivity: neck tolerance 4 mm (baseline)", "mode": "AS_IS", "p": { "neckTolMm": 4.0 }, "m": {} },
+    { "id": "SA3", "name": "Sensitivity: offset noise 1.0 mm (baseline)", "mode": "AS_IS", "p": { "offsetNoiseSdMm": 1.0 }, "m": {} },
+    { "id": "SA4", "name": "Sensitivity: pitch mismatch 0.8 mm (FlowGuard)", "mode": "TO_BE", "p": { "nozzlePitchMm": 72.8 }, "m": {} },
+    { "id": "F1", "name": "Fault: misalignment at 2 h (baseline)", "mode": "AS_IS", "p": {}, "m": {}, "fault": { "atS": 7200, "name": "MISALIGN" } },
+    { "id": "F2", "name": "Fault: misalignment at 2 h (FlowGuard)", "mode": "TO_BE", "p": {}, "m": {}, "fault": { "atS": 7200, "name": "MISALIGN" } },
+    { "id": "F3", "name": "Fault: air pressure drop at 2 h (baseline)", "mode": "AS_IS", "p": {}, "m": {}, "fault": { "atS": 7200, "name": "AIR_DROP" } },
+    { "id": "F4", "name": "Fault: air pressure drop at 2 h (FlowGuard)", "mode": "TO_BE", "p": {}, "m": {}, "fault": { "atS": 7200, "name": "AIR_DROP" } }
+  ]
+}

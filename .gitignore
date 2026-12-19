@@ -1,0 +1,19 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+*.log
+
+# dashboard runtime data written by the backend
+dashboard/backend/data/
+dashboard/backend/snapshot.json
+
+# digital twin build output
+digital-twin/Builds/
+digital-twin/WebGLBuild/
+digital-twin/experiments/
+
+# Blender backups, OS files
+*.blend1
+.DS_Store
+Thumbs.db
